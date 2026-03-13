@@ -1,0 +1,177 @@
+# =============================================================
+# Lab: Integrating Tools for a Unified Data System
+# Module 15 — Optimizing and Maintaining Modern Data Architectures
+# Database Management with AI Integration | General Assembly
+# =============================================================
+# Usage:
+#   docker compose up -d
+#   docker compose ps          -- wait until all services are "healthy"
+#   docker compose logs -f     -- tail all logs
+#   docker compose down -v     -- stop and remove volumes (full reset)
+#
+# Prerequisites:
+#   Docker Desktop with at least 4 GB RAM allocated.
+#   See .env section at bottom for required environment variables.
+# =============================================================
+
+services:
+
+  # -----------------------------------------------------------
+  # PostgreSQL 15 — primary relational database
+  # -----------------------------------------------------------
+  postgres_db:
+    image: postgres:15
+    container_name: mod15_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ecommerce
+      POSTGRES_USER: ${POSTGRES_USER:-dbuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-labpassword123}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dbuser} -d ecommerce"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - pipeline_net
+
+  # -----------------------------------------------------------
+  # MongoDB 7 — document store for analytics output
+  # -----------------------------------------------------------
+  mongo_db:
+    image: mongo:7
+    container_name: mod15_mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-mongouser}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-mongopassword}
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval",
+             "db.adminCommand('ping').ok", "--username", "${MONGO_USER:-mongouser}",
+             "--password", "${MONGO_PASSWORD:-mongopassword}",
+             "--authenticationDatabase", "admin"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - pipeline_net
+
+  # -----------------------------------------------------------
+  # Redis 7 Alpine — in-memory cache for pipeline summaries
+  # -----------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: mod15_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - pipeline_net
+
+  # -----------------------------------------------------------
+  # Airflow 2.8 — webserver
+  # -----------------------------------------------------------
+  airflow_webserver:
+    image: apache/airflow:2.8.0
+    container_name: mod15_airflow_webserver
+    restart: unless-stopped
+    depends_on:
+      postgres_db:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-dbuser}:${POSTGRES_PASSWORD:-labpassword123}@postgres_db:5432/ecommerce
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-changeme_in_production}
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+      _PIP_ADDITIONAL_REQUIREMENTS: "psycopg2-binary pymongo redis"
+    volumes:
+      - airflow_dags:/opt/airflow/dags
+      - ./pipeline_dag.py:/opt/airflow/dags/pipeline_dag.py:ro
+    ports:
+      - "8080:8080"
+    command: webserver
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+      - pipeline_net
+
+  # -----------------------------------------------------------
+  # Airflow 2.8 — scheduler
+  # -----------------------------------------------------------
+  airflow_scheduler:
+    image: apache/airflow:2.8.0
+    container_name: mod15_airflow_scheduler
+    restart: unless-stopped
+    depends_on:
+      postgres_db:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-dbuser}:${POSTGRES_PASSWORD:-labpassword123}@postgres_db:5432/ecommerce
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-changeme_in_production}
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+      _PIP_ADDITIONAL_REQUIREMENTS: "psycopg2-binary pymongo redis"
+    volumes:
+      - airflow_dags:/opt/airflow/dags
+      - ./pipeline_dag.py:/opt/airflow/dags/pipeline_dag.py:ro
+    command: scheduler
+    networks:
+      - pipeline_net
+
+# =============================================================
+# Named volumes
+# =============================================================
+volumes:
+  pg_data:
+    driver: local
+  mongo_data:
+    driver: local
+  redis_data:
+    driver: local
+  airflow_dags:
+    driver: local
+
+# =============================================================
+# Networks
+# =============================================================
+networks:
+  pipeline_net:
+    driver: bridge
+
+# =============================================================
+# .env file example — create a file named .env in this directory
+# with the following contents (customize passwords for your env):
+# =============================================================
+# POSTGRES_USER=dbuser
+# POSTGRES_PASSWORD=labpassword123
+# MONGO_USER=mongouser
+# MONGO_PASSWORD=mongopassword
+# AIRFLOW_SECRET_KEY=changeme_in_production
+# AIRFLOW_FERNET_KEY=
+# =============================================================

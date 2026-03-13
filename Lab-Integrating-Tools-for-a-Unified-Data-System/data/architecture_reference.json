@@ -1,0 +1,270 @@
+{
+  "lab": "Integrating Tools for a Unified Data System",
+  "module": 15,
+  "tool_responsibilities": {
+    "postgresql": {
+      "role_in_architecture": "Primary operational database. Stores transactional data (customers, orders, products). Acts as both source for the Airflow pipeline and metadata store for Airflow itself.",
+      "optimization_levers": [
+        "VACUUM ANALYZE to reclaim dead rows and update planner statistics",
+        "pg_stat_statements to identify the top 10 slowest queries by mean execution time",
+        "CONCURRENTLY-built indexes to avoid locking during index creation",
+        "PgBouncer connection pooling to reduce memory pressure at high concurrency",
+        "Table partitioning by order_date for large orders tables"
+      ],
+      "monitoring_metrics": [
+        "n_dead_tup in pg_stat_user_tables (bloat indicator)",
+        "mean_exec_time in pg_stat_statements (slow query detection)",
+        "numbackends in pg_stat_database (active connections)",
+        "blks_hit / blks_read ratio (cache hit rate — target > 99%)",
+        "xact_rollback in pg_stat_database (transaction error rate)"
+      ],
+      "cost_drivers": [
+        "Instance size (vCPU + RAM) — dominant cost on managed services",
+        "Storage IOPS — especially relevant for write-heavy workloads",
+        "Automated backup retention period",
+        "Multi-AZ / read replica replication"
+      ]
+    },
+    "mongodb": {
+      "role_in_architecture": "Downstream analytics store. Receives transformed order documents from the Airflow pipeline. Well suited for variable-shape documents (enriched with pipeline metadata).",
+      "optimization_levers": [
+        "explain('executionStats') to detect COLLSCAN (collection scan) on hot queries",
+        "Index on status and order_date fields for common filter patterns",
+        "Move $match stages to the beginning of aggregation pipelines",
+        "Use projection to return only required fields",
+        "Atlas data tiering for documents older than 90 days"
+      ],
+      "monitoring_metrics": [
+        "totalDocsExamined vs nReturned (index efficiency — should be close to 1:1)",
+        "executionTimeMillis from explain output",
+        "op counters: insert, query, update, delete per second",
+        "replication lag on secondary members",
+        "Atlas Performance Advisor for automated index recommendations"
+      ],
+      "cost_drivers": [
+        "Atlas cluster tier (M0/M10/M20/M30 — RAM and IOPS increase by tier)",
+        "Data transfer between Atlas and application region",
+        "Backup snapshots and PITR retention",
+        "Data tiering (archive to Atlas Online Archive reduces compute cost)"
+      ]
+    },
+    "redis": {
+      "role_in_architecture": "In-memory cache for pipeline summaries. Stores the most recent pipeline execution result (order count, timestamp) with a 1-hour TTL, enabling fast reads by downstream consumers without querying PostgreSQL.",
+      "optimization_levers": [
+        "Set appropriate TTL on every key — never store data in Redis without expiry",
+        "Use data structures efficiently: prefer HASH over multiple STRING keys for related data",
+        "Monitor memory usage and set maxmemory + eviction policy (allkeys-lru for cache use)",
+        "Enable AOF (append-only file) persistence for durability",
+        "Use Redis Cluster for horizontal scaling when single-node memory is insufficient"
+      ],
+      "monitoring_metrics": [
+        "used_memory vs maxmemory (memory pressure)",
+        "keyspace_hits / (keyspace_hits + keyspace_misses) — cache hit rate",
+        "connected_clients (connection count)",
+        "evicted_keys (non-zero indicates memory pressure)",
+        "rdb_last_bgsave_status (backup health)"
+      ],
+      "cost_drivers": [
+        "Instance memory size — Redis is priced primarily by RAM",
+        "Multi-AZ replication for high availability",
+        "Data transfer for cross-region access",
+        "Persistence (AOF/RDB) adds storage cost"
+      ]
+    },
+    "airflow": {
+      "role_in_architecture": "Pipeline orchestrator. Manages the sequence and dependencies of all tasks: extract from PostgreSQL, load to MongoDB, cache to Redis, log completion. Provides scheduling, retry logic, monitoring, and alerting.",
+      "optimization_levers": [
+        "Set catchup=False to prevent backfill of historical runs on startup",
+        "Use LocalExecutor for single-machine labs; CeleryExecutor or KubernetesExecutor for production scale",
+        "Clean up XCom table regularly — never pass DataFrames through XCom",
+        "Configure task SLAs with sla_miss_callback for alerting",
+        "Group related tasks with TaskGroups to improve DAG readability and reduce parse time"
+      ],
+      "monitoring_metrics": [
+        "Task duration trends (visible in Airflow UI grid view)",
+        "DAG parse time (should be under 30 seconds; over 60 seconds is a problem)",
+        "Failed DAG run rate",
+        "Scheduler heartbeat (scheduler_health endpoint)",
+        "Metadata database size (XCom growth indicates large payload abuse)"
+      ],
+      "cost_drivers": [
+        "Worker instance size and count (LocalExecutor = same instance; CeleryExecutor = separate workers)",
+        "Managed service fee (Cloud Composer, MWAA) vs self-hosted",
+        "Log storage (S3/GCS for remote logging)",
+        "Metadata database (PostgreSQL RDS for production Airflow metadata)"
+      ]
+    },
+    "apache_spark": {
+      "role_in_architecture": "Distributed batch processing engine. Used for large-scale transformations that exceed what PostgreSQL or Airflow PythonOperator tasks can handle in memory — for example, joining billion-row event logs with customer data.",
+      "optimization_levers": [
+        "Tune spark.sql.shuffle.partitions (default 200; reduce for small datasets, increase for large ones)",
+        "Use broadcast join hint for small lookup tables to avoid full shuffle",
+        "Cache DataFrames that are reused multiple times in a single job",
+        "Use columnar formats (Parquet, ORC) for storage — reduces I/O significantly",
+        "Profile jobs in the Spark UI Stages tab before tuning configuration"
+      ],
+      "monitoring_metrics": [
+        "Stage duration in Spark UI (identify the slowest stage)",
+        "Shuffle read/write size per stage (large shuffle = partition imbalance or missing broadcast join)",
+        "GC time percentage (high GC = insufficient executor memory or large objects)",
+        "Task stragglers (one task taking 10x longer than others = data skew)",
+        "Executor memory usage (available in Spark UI Executors tab)"
+      ],
+      "cost_drivers": [
+        "Cluster compute time (dominant cost — shut down clusters immediately after job completion)",
+        "Preemptible/spot instance discounts (60-80% savings with increased interruption risk)",
+        "Shuffle storage (temporary disk I/O on cloud-managed clusters)",
+        "Network egress from HDFS/S3 to executor nodes"
+      ]
+    },
+    "docker": {
+      "role_in_architecture": "Containerization layer. Ensures every service runs in an isolated, reproducible environment with defined dependencies, network configuration, and health checks. docker-compose.yml defines the complete system topology.",
+      "optimization_levers": [
+        "Multi-stage builds to reduce final image size (separate build and runtime stages)",
+        "Use .dockerignore to exclude unnecessary files from build context",
+        "Leverage layer caching by ordering Dockerfile instructions from least to most frequently changed",
+        "Configure health checks so dependent services wait for readiness, not just startup",
+        "Use named volumes for persistent data to avoid container-local storage loss on restart"
+      ],
+      "monitoring_metrics": [
+        "docker stats (CPU %, memory usage per container)",
+        "docker compose ps (health status of all services)",
+        "Container restart count (indicates crashes or misconfiguration)",
+        "Image size (docker image ls — large images slow pull times in CI/CD)",
+        "Volume disk usage (docker system df)"
+      ],
+      "cost_drivers": [
+        "Container registry storage (ECR, GCR, Docker Hub) for image storage",
+        "Compute for container runtime (same as underlying VM/instance cost)",
+        "Image pull bandwidth (large images increase startup cost in ephemeral environments)",
+        "Persistent volume storage cost"
+      ]
+    },
+    "bigquery": {
+      "role_in_architecture": "Cloud data warehouse for analytical queries at scale. Receives curated, transformed data from upstream pipelines. Optimized for large-scale aggregations, not transactional workloads.",
+      "optimization_levers": [
+        "Partition tables by date column (event_date, order_date) to enable partition pruning",
+        "Cluster on high-cardinality filter columns (user_id, product_id) within partitions",
+        "Avoid SELECT * — only query columns you need to reduce bytes scanned",
+        "Use cached query results for repeated identical queries (free in BigQuery)",
+        "Schedule queries during off-peak hours to leverage flat-rate slot pricing if applicable"
+      ],
+      "monitoring_metrics": [
+        "total_bytes_processed from INFORMATION_SCHEMA.JOBS (cost per query)",
+        "total_slot_ms (compute consumption)",
+        "error_result.reason (failed query root cause)",
+        "creation_time vs end_time (query duration)",
+        "Cache hit rate (queries returning from cache cost $0 on on-demand pricing)"
+      ],
+      "cost_drivers": [
+        "Bytes scanned per query (on-demand pricing: $5 per TB scanned)",
+        "Active storage (data modified in last 90 days: $0.02/GB/month)",
+        "Long-term storage (data unchanged for 90+ days: $0.01/GB/month — automatic discount)",
+        "Streaming inserts (more expensive than batch load — use batch where possible)"
+      ]
+    }
+  },
+
+  "backup_strategies": {
+    "pg_dump": {
+      "type": "Logical backup",
+      "rto": "Minutes to hours (depends on database size and restore time)",
+      "rpo": "Determined by backup schedule frequency (daily schedule = up to 24h RPO)",
+      "when_to_use": "Small to medium databases; point-in-time restore not required; easy portability between PostgreSQL versions",
+      "command_example": "pg_dump -h localhost -U dbuser -d ecommerce -F c -f /backups/ecommerce_$(date +%Y%m%d).dump"
+    },
+    "pg_basebackup": {
+      "type": "Physical backup (full cluster)",
+      "rto": "Faster restore than pg_dump for large databases (binary copy)",
+      "rpo": "Point-in-time recovery when combined with WAL archiving",
+      "when_to_use": "Large databases where logical dump/restore is too slow; production environments requiring PITR",
+      "command_example": "pg_basebackup -h localhost -U replicator -D /backups/base -Ft -z -P"
+    },
+    "mongodump": {
+      "type": "Logical backup (BSON format)",
+      "rto": "Minutes to hours depending on collection size",
+      "rpo": "Determined by backup schedule (continuous oplog streaming required for sub-hour RPO)",
+      "when_to_use": "Development and staging environments; moderate production databases; portability between MongoDB versions",
+      "command_example": "mongodump --host mongo_db --port 27017 --username mongouser --password mongopassword --db analytics --out /backups/mongo_$(date +%Y%m%d)"
+    },
+    "s3_sync": {
+      "type": "Object storage sync for backup files",
+      "rto": "Time to download backup file from S3 + restore time",
+      "rpo": "Same as source backup frequency",
+      "when_to_use": "Secondary layer after pg_dump or mongodump — provides offsite, durable storage; combined with versioning for retention policy",
+      "command_example": "aws s3 cp /backups/ecommerce_$(date +%Y%m%d).dump s3://my-backups/postgres/ecommerce_$(date +%Y%m%d).dump"
+    }
+  },
+
+  "cost_optimization": {
+    "bigquery_partitioning": {
+      "estimated_savings_pct": "60-90",
+      "implementation_complexity": "Low — CREATE TABLE ... PARTITION BY DATE(column)",
+      "trade_off": "Queries must include the partition column in the WHERE clause to benefit; ad-hoc queries without date filters still scan all partitions"
+    },
+    "spark_spot_instances": {
+      "estimated_savings_pct": "60-80",
+      "implementation_complexity": "Medium — requires handling preemption gracefully (checkpointing, idempotent writes)",
+      "trade_off": "Jobs may be interrupted mid-execution if spot capacity is reclaimed; not suitable for time-critical SLA jobs"
+    },
+    "redis_ttl_policy": {
+      "estimated_savings_pct": "20-40",
+      "implementation_complexity": "Low — set maxmemory and eviction policy; ensure all writes include TTL",
+      "trade_off": "Evicted keys cause cache misses; downstream systems must handle graceful fallback to source database"
+    },
+    "postgres_connection_pooling": {
+      "estimated_savings_pct": "30-50 (on instance size)",
+      "implementation_complexity": "Medium — PgBouncer requires configuration and monitoring; connection limits change behavior for some applications",
+      "trade_off": "Transaction-mode pooling breaks some PostgreSQL features (advisory locks, prepared statements); session-mode is safer but less efficient"
+    },
+    "mongodb_tiered_storage": {
+      "estimated_savings_pct": "40-70 (on storage cost for cold data)",
+      "implementation_complexity": "Medium — requires Atlas Online Archive configuration and query federation setup",
+      "trade_off": "Queries against archived data are slower (object storage latency vs. SSD); requires careful TTL policy on archival rules"
+    }
+  },
+
+  "ai_optimization_workflow": {
+    "steps": [
+      {
+        "step": 1,
+        "action": "Measure",
+        "description": "Run EXPLAIN (ANALYZE, BUFFERS) on the slow query, or capture the Airflow task duration trend, or open the Spark UI Stages tab. Collect the raw evidence before forming a hypothesis."
+      },
+      {
+        "step": 2,
+        "action": "Paste the evidence",
+        "description": "Give the full execution plan or error output to the AI assistant — not just the query. Include context: table sizes, index definitions, PostgreSQL version. The richer the context, the more useful the suggestions."
+      },
+      {
+        "step": 3,
+        "action": "Evaluate suggestions",
+        "description": "Each AI suggestion must be validated against your knowledge of the system. Ask: Is this table write-heavy? Do we have the budget to add this resource? Does this suggestion introduce operational complexity my team can maintain?"
+      },
+      {
+        "step": 4,
+        "action": "Implement one change",
+        "description": "Apply exactly one optimization at a time. Never apply multiple changes simultaneously — you cannot isolate the cause of improvement or regression if you change multiple variables."
+      },
+      {
+        "step": 5,
+        "action": "Re-measure",
+        "description": "Run the same EXPLAIN ANALYZE or Spark job and compare to the baseline. Record the before and after metrics. Only accept the change as successful if the target metric (execution time, bytes scanned, cost) improved measurably."
+      }
+    ],
+    "common_ai_suggestions": [
+      "Add an index on the foreign key column used in the JOIN condition",
+      "Rewrite correlated subqueries as CTEs or JOINs",
+      "Use LIMIT with ORDER BY to avoid sorting the full result set",
+      "Replace SELECT * with explicit column names",
+      "Move filter conditions before GROUP BY in aggregation pipelines"
+    ],
+    "limitations": [
+      "AI does not know your write frequency — an index on a write-heavy column may hurt total throughput",
+      "AI cannot see your actual data distribution — it may suggest indexes that benefit the sample query but worsen skewed real-world data",
+      "AI configuration suggestions are starting points — always load-test before applying to production",
+      "AI may suggest adding resources (more RAM, more workers) when the root cause is a logic error",
+      "AI cannot weigh team expertise, migration cost, or business constraints — those require human judgment"
+    ]
+  }
+}
