@@ -27,7 +27,7 @@
 3. [Section 1: Optimization Across the Stack](#section-1-optimization-across-the-stack)
 4. [Section 2: Backup, Recovery, and Automation](#section-2-backup-recovery-and-automation)
 5. [Section 3: Cost-Performance Trade-offs](#section-3-cost-performance-trade-offs)
-6. [Section 4: AI-Assisted Database Optimization](#section-4-ai-assisted-database-optimization)
+6. [AI Integration: AI-Assisted Database Optimization](#ai-integration-ai-assisted-database-optimization)
 7. [Wrap-Up Reflection](#wrap-up-reflection)
 8. [Resources](#resources)
 
@@ -605,7 +605,11 @@ Use the cost estimation table above as a template. For each component in your cu
 
 ---
 
-## Section 4: AI-Assisted Database Optimization
+## AI Integration: AI-Assisted Database Optimization
+
+![AI Integration](https://img.shields.io/badge/AI_Integration-Enabled-E3B341?style=for-the-badge&logo=anthropic&logoColor=white)
+
+The optimization skills from Sections 1–3 — `EXPLAIN ANALYZE`, `pg_stat_statements`, Spark UI, Airflow task durations — produce diagnostic output that is often dense and technical. AI assistants are effective tools for accelerating the diagnostic phase: they can read execution plans, translate planner output into plain English, and suggest starting-point fixes. The judgment about whether to apply those suggestions belongs to the engineer who knows the system.
 
 ### The Workflow
 
@@ -707,6 +711,16 @@ ORDER BY units_sold DESC;
 --    - Does the suggestion introduce complexity I can maintain?
 -- 5. Implement ONE change, re-run EXPLAIN ANALYZE, compare.
 ```
+
+### AI Reflection
+
+Use an AI assistant of your choice and ask:
+
+> *"Here is my architecture for a data system: [describe your Module 16 capstone design or any architecture from the labs]. What are the three biggest risks in this architecture and how would you mitigate them?"*
+
+For each suggestion the AI makes, evaluate it against what you know: Does it know your write volume? Your team's skill level? Your budget constraints? Identify one recommendation you agree with and one you would push back on — and write one sentence explaining why for each.
+
+> 🧠 **Key insight:** AI assistants are excellent at the first two steps of the optimization workflow — reading the evidence and proposing options. They are unreliable at the last two steps — validating options against your specific constraints and deciding which one to implement. An AI assistant does not know that the table it recommends indexing receives 50,000 writes per second, making the index a net liability. It does not know that the Spark configuration it suggests worked for a 100-node cluster but will OOM on your 4-node setup. Use AI to accelerate diagnosis; use your engineering judgment to make the final call. The measure-first principle from Section 1 applies here too: run `EXPLAIN ANALYZE`, get the evidence, then ask for a second opinion.
 
 ---
 
