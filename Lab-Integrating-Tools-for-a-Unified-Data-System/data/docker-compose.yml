@@ -105,8 +105,11 @@ services:
       AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-changeme_in_production}
       AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
       _PIP_ADDITIONAL_REQUIREMENTS: "psycopg2-binary pymongo redis"
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: airflow
+      _AIRFLOW_WWW_USER_PASSWORD: airflow
     volumes:
-      - airflow_dags:/opt/airflow/dags
       - ./pipeline_dag.py:/opt/airflow/dags/pipeline_dag.py:ro
     ports:
       - "8080:8080"
@@ -138,7 +141,6 @@ services:
       AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
       _PIP_ADDITIONAL_REQUIREMENTS: "psycopg2-binary pymongo redis"
     volumes:
-      - airflow_dags:/opt/airflow/dags
       - ./pipeline_dag.py:/opt/airflow/dags/pipeline_dag.py:ro
     command: scheduler
     networks:
@@ -153,8 +155,6 @@ volumes:
   mongo_data:
     driver: local
   redis_data:
-    driver: local
-  airflow_dags:
     driver: local
 
 # =============================================================
