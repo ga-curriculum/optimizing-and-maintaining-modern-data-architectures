@@ -1,13 +1,12 @@
 # Module 15: Optimizing and Maintaining Modern Data Architectures
 
-**Session Time:** 120 minutes
-
 ![Module 15 - Unified Data Architecture](https://img.shields.io/badge/Module_15-Unified_Data_Architecture-58A6FF?style=for-the-badge)
 ![Duration](https://img.shields.io/badge/Duration-120_min-3FB950?style=for-the-badge)
 ![Tools](https://img.shields.io/badge/Tools-Multi--Stack-F78166?style=for-the-badge)
 ![Level](https://img.shields.io/badge/Level-Advanced-BC8CFF?style=for-the-badge)
 ![AI Integration](https://img.shields.io/badge/AI_Integration-Enabled-E3B341?style=for-the-badge&logo=anthropic&logoColor=white)
 
+**Session Time:** 120 minutes
 ---
 
 ## Prerequisites
@@ -721,6 +720,21 @@ Use an AI assistant of your choice and ask:
 For each suggestion the AI makes, evaluate it against what you know: Does it know your write volume? Your team's skill level? Your budget constraints? Identify one recommendation you agree with and one you would push back on — and write one sentence explaining why for each.
 
 > 🧠 **Key insight:** AI assistants are excellent at the first two steps of the optimization workflow — reading the evidence and proposing options. They are unreliable at the last two steps — validating options against your specific constraints and deciding which one to implement. An AI assistant does not know that the table it recommends indexing receives 50,000 writes per second, making the index a net liability. It does not know that the Spark configuration it suggests worked for a 100-node cluster but will OOM on your 4-node setup. Use AI to accelerate diagnosis; use your engineering judgment to make the final call. The measure-first principle from Section 1 applies here too: run `EXPLAIN ANALYZE`, get the evidence, then ask for a second opinion.
+
+---
+
+### 🧪 Lab Preview: Integrating Tools for a Unified Data System
+
+In the companion lab for this module, you will:
+
+1. **Start** a full multi-service Docker Compose stack — PostgreSQL, MongoDB, Redis, and Airflow — and verify all services are healthy
+2. **Trigger** the `unified_pipeline` Airflow DAG and watch it move data from PostgreSQL into MongoDB and Redis
+3. **Verify** MongoDB received the transformed order documents and Redis holds the pipeline summary with a TTL
+4. **Run** `EXPLAIN ANALYZE` on a multi-table JOIN to identify sequential scans and measure baseline execution time
+5. **Apply** index optimizations and re-measure to calculate the percentage improvement
+6. **Document** the architecture and estimate monthly cloud hosting costs for the full stack
+
+The lab is in [`Lab-Integrating-Tools-for-a-Unified-Data-System/README.md`](./Lab-Integrating-Tools-for-a-Unified-Data-System/README.md).
 
 ---
 
