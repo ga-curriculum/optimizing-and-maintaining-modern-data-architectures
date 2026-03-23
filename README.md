@@ -7,6 +7,7 @@
 ![AI Integration](https://img.shields.io/badge/AI_Integration-Enabled-E3B341?style=for-the-badge&logo=anthropic&logoColor=white)
 
 **Session Time:** 120 minutes
+
 ---
 
 ## Prerequisites
